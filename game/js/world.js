@@ -20,6 +20,25 @@
   var CENTER_Z = SZ / 2;
   var ISLAND_RADIUS = 23.2;
 
+  // Blocks placed or generated outside the 48x48x48 grid live in a sparse map, so a bridge
+  // can reach past the island's data (and the shard islets can sit far out) without growing
+  // the dense array. AIR never goes in here; removing a sparse block deletes the key.
+  var EXTRA_LIMIT = { min: -96, max: 144, minY: 0, maxY: 96 };
+
+  function blockKey(x, y, z) {
+    return x + ',' + y + ',' + z;
+  }
+
+  // The five small, stable islets that hold the Sun Shards: angle (degrees), distance from
+  // the island centre, top-layer height. Fixed values, so they never move between loads.
+  var ISLET_SPECS = [
+    { angle: 18, dist: 32, top: 26, seed: 11 },
+    { angle: 88, dist: 36, top: 22, seed: 23 },
+    { angle: 160, dist: 33, top: 27, seed: 37 },
+    { angle: 232, dist: 37, top: 23, seed: 41 },
+    { angle: 310, dist: 34, top: 25, seed: 53 },
+  ];
+
   // Face corners, wound counter-clockwise seen from outside. Order: +X, -X, +Y, -Y, +Z, -Z.
   var FACES = [
     { n: [1, 0, 0], v: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], side: 'side' },
@@ -93,9 +112,16 @@
   function World(seed) {
     this.seed = seed >>> 0;
     this.data = new Uint8Array(SX * SY * SZ);
+    this.extra = new Map();
+    this.islets = [];
     this.dims = { x: SX, y: SY, z: SZ };
+    this.center = { x: CENTER_X, z: CENTER_Z };
+    this.islandRadius = ISLAND_RADIUS;
     this.materials = Crumble.createBlockMaterials();
     this.generate();
+    this.buildIslets();
+    // Rim crumbling picks with this PRNG, so a given seed always crumbles the same blocks.
+    this.crumbleRng = makeRng(this.seed ^ 0x51ed270b);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.materials);
     this.mesh.frustumCulled = false;
     this.rebuild();
@@ -200,8 +226,68 @@
     }
   };
 
+  // Five tiny floating islets, one Sun Shard each, at different heights and distances. They
+  // are stored as sparse blocks but merged into the same single mesh as the main island, so
+  // there is still never a mesh per block. Nothing here ever crumbles.
+  World.prototype.buildIslets = function () {
+    var seed = this.seed;
+    for (var i = 0; i < ISLET_SPECS.length; i++) {
+      var spec = ISLET_SPECS[i];
+      var rad = (spec.angle * Math.PI) / 180;
+      var cx = Math.round(CENTER_X + Math.cos(rad) * spec.dist);
+      var cz = Math.round(CENTER_Z + Math.sin(rad) * spec.dist);
+      var rng = makeRng(seed ^ Math.imul(spec.seed, 2246822519));
+      var top = spec.top;
+
+      for (var dx = -2; dx <= 2; dx++) {
+        for (var dz = -2; dz <= 2; dz++) {
+          var edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+          var corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+          if (corner && rng() < 0.7) continue;
+
+          this.setRaw(cx + dx, top, cz + dz, edge ? B.SAND : B.GRASS);
+          this.setRaw(cx + dx, top - 1, cz + dz, B.DIRT);
+          if (!edge) this.setRaw(cx + dx, top - 2, cz + dz, B.STONE);
+        }
+      }
+      this.setRaw(cx, top - 3, cz, B.STONE);
+      this.setRaw(cx, top - 4, cz, B.STONE);
+
+      this.islets.push({ x: cx + 0.5, y: top + 1, z: cz + 0.5, top: top });
+    }
+  };
+
+  // Top-layer blocks of the main island near its coastline: the only blocks the crumbling
+  // rim may take. The shard islets live in the sparse map, so they can never appear here
+  // and nothing on them is ever at risk.
+  World.prototype.rimBlocks = function () {
+    var blocks = [];
+    for (var z = 1; z < SZ - 1; z++) {
+      for (var x = 1; x < SX - 1; x++) {
+        var dx = x + 0.5 - CENTER_X;
+        var dz = z + 0.5 - CENTER_Z;
+        var r = Math.sqrt(dx * dx + dz * dz) / ISLAND_RADIUS;
+        if (r < 0.64 || r > 1) continue;
+        var y = this.surfaceY(x, z);
+        if (y < 1) continue;
+        if (this.solid(x, y + 1, z)) continue;
+        var edge =
+          !this.solid(x + 1, y, z) ||
+          !this.solid(x - 1, y, z) ||
+          !this.solid(x, y, z + 1) ||
+          !this.solid(x, y, z - 1);
+        if (!edge) continue;
+        blocks.push({ x: x, y: y, z: z });
+      }
+    }
+    return blocks;
+  };
+
   World.prototype.getBlock = function (x, y, z) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return B.AIR;
+    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) {
+      var sparse = this.extra.get(blockKey(x, y, z));
+      return sparse === undefined ? B.AIR : sparse;
+    }
     return this.data[idx(x, y, z)];
   };
 
@@ -210,8 +296,16 @@
   };
 
   World.prototype.setRaw = function (x, y, z, type) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return false;
-    this.data[idx(x, y, z)] = type;
+    if (x >= 0 && y >= 0 && z >= 0 && x < SX && y < SY && z < SZ) {
+      this.data[idx(x, y, z)] = type;
+      return true;
+    }
+    if (y < EXTRA_LIMIT.minY || y > EXTRA_LIMIT.maxY) return false;
+    if (x < EXTRA_LIMIT.min || x > EXTRA_LIMIT.max) return false;
+    if (z < EXTRA_LIMIT.min || z > EXTRA_LIMIT.max) return false;
+    var key = blockKey(x, y, z);
+    if (type === B.AIR) this.extra.delete(key);
+    else this.extra.set(key, type);
     return true;
   };
 
@@ -251,6 +345,7 @@
 
   // Rebuilds the single merged mesh: only faces next to air are emitted.
   World.prototype.rebuild = function () {
+    var self = this;
     var buckets = [];
     var i;
     for (i = 0; i < 9; i++) buckets.push({ pos: [], nor: [], uv: [], idx: [], verts: 0 });
@@ -280,6 +375,27 @@
         }
       }
     }
+
+    // Sparse blocks (bridges out past the grid, and the shard islets) merge into the same buckets.
+    this.extra.forEach(function (type, key) {
+      var parts = key.split(',');
+      var bx = Number(parts[0]);
+      var by = Number(parts[1]);
+      var bz = Number(parts[2]);
+      for (var f = 0; f < 6; f++) {
+        var face = FACES[f];
+        if (self.solid(bx + face.n[0], by + face.n[1], bz + face.n[2])) continue;
+        var bucket = buckets[materialFor(type, face.side)];
+        for (var v = 0; v < 4; v++) {
+          var corner = face.v[v];
+          bucket.pos.push(bx + corner[0], by + corner[1], bz + corner[2]);
+          bucket.nor.push(face.n[0], face.n[1], face.n[2]);
+          bucket.uv.push(QUAD_UV[v][0], QUAD_UV[v][1]);
+        }
+        for (var q = 0; q < 6; q++) bucket.idx.push(bucket.verts + QUAD_INDEX[q]);
+        bucket.verts += 4;
+      }
+    });
 
     var positions = [];
     var normals = [];

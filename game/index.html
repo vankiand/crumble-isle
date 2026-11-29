@@ -9,6 +9,11 @@
 <body>
   <div id="game"></div>
 
+  <div id="hud" class="hidden">
+    <div id="shards" aria-live="polite">Shards 0/5</div>
+    <div id="warning" class="hidden">The rim is crumbling…</div>
+  </div>
+
   <div id="crosshair" class="hidden" aria-hidden="true"></div>
   <div id="hotbar" class="hidden" aria-label="Block hotbar"></div>
 
@@ -16,7 +21,25 @@
     <div class="title-card">
       <h1>CRUMBLE ISLE</h1>
       <p class="subtitle">A floating voxel island: mine it, build on it, and try not to fall off.</p>
+      <p class="subtitle">Bridge out to the five Sun Shards before the rim crumbles away.</p>
       <p class="play" id="play-hint">Click to play</p>
+    </div>
+  </div>
+
+  <div id="win-screen" class="hidden">
+    <div class="title-card">
+      <h1>YOU WIN</h1>
+      <p class="subtitle">Crumble Isle is saved!</p>
+      <p class="run-time">Time <span id="win-time">0:00</span></p>
+      <p class="play" id="win-hint">Click to play again</p>
+    </div>
+  </div>
+
+  <div id="lose-screen" class="hidden">
+    <div class="title-card">
+      <h1>YOU FELL</h1>
+      <p class="subtitle">You fell into the sky…</p>
+      <p class="play">Press R to try again</p>
     </div>
   </div>
 

@@ -85,6 +85,102 @@ body {
   50% { opacity: 1; transform: scale(1.04); }
 }
 
+/* ---- win and lose overlays ---- */
+
+#win-screen,
+#lose-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 24;
+}
+
+#win-screen {
+  background: radial-gradient(circle at 50% 26%, #fff8dc 0%, #ffd873 46%, #f0a93d 100%);
+}
+
+#lose-screen {
+  background: radial-gradient(circle at 50% 30%, #e6f3ff 0%, #9ec4e8 48%, #5a7fa8 100%);
+}
+
+#win-screen h1 {
+  color: #ffffff;
+  text-shadow:
+    0 4px 0 #d98a1c,
+    0 8px 22px rgba(90, 54, 8, 0.34);
+}
+
+#win-screen .subtitle {
+  color: #6b4713;
+  font-weight: 700;
+}
+
+.run-time {
+  margin: 1.4rem 0 0;
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 2px 0 #d98a1c;
+}
+
+.run-time span {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+
+#win-screen .play {
+  text-shadow: 0 2px 0 #d98a1c;
+}
+
+/* ---- HUD: shard counter and rim warning ---- */
+
+#hud {
+  position: fixed;
+  left: 20px;
+  top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 12;
+}
+
+#shards {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(16, 46, 66, 0.34);
+  backdrop-filter: blur(3px);
+  color: #ffe9a6;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(16, 46, 66, 0.75);
+}
+
+#warning {
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(176, 68, 26, 0.72);
+  color: #fff3d6;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(60, 20, 6, 0.7);
+  animation: warning-flash 0.9s ease-in-out infinite;
+}
+
+@keyframes warning-flash {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
 /* ---- crosshair ---- */
 
 #crosshair {
