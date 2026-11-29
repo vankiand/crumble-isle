@@ -1,0 +1,23 @@
+{
+  "viewport": { "width": 1280, "height": 720 },
+  "shots": [
+    {
+      "file": "1-start.jpg",
+      "scene": "start",
+      "query": "?shot=start&seed=7",
+      "shows": "Title screen with CRUMBLE ISLE"
+    },
+    {
+      "file": "2-play.jpg",
+      "scene": "play",
+      "query": "?shot=play&seed=7",
+      "shows": "In-game island with a glowing Sun Shard and the Shards HUD"
+    },
+    {
+      "file": "3-end.jpg",
+      "scene": "end",
+      "query": "?shot=end&seed=7",
+      "shows": "YOU WIN overlay with the run time"
+    }
+  ]
+}
