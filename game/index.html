@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crumble Isle</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game"></div>
+
+  <div id="crosshair" class="hidden" aria-hidden="true"></div>
+  <div id="hotbar" class="hidden" aria-label="Block hotbar"></div>
+
+  <div id="title-screen">
+    <div class="title-card">
+      <h1>CRUMBLE ISLE</h1>
+      <p class="subtitle">A floating voxel island: mine it, build on it, and try not to fall off.</p>
+      <p class="play" id="play-hint">Click to play</p>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
