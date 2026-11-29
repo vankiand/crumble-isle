@@ -1,8 +1,8 @@
-// Crumble Isle player: a first-person body that walks, jumps and collides with voxels.
+// Crumble Isle - first-person movement and collision.
 //
-// The player is an axis-aligned box (0.6 x 1.8 x 0.6) sitting on position.y, resolved
-// against the world one axis at a time so sliding along walls works. The camera is the
-// eye at the top of that box and is rotated by yaw/pitch from the pointer lock.
+// The body is an AABB measuring 0.6 wide, 1.8 tall and 0.6 deep, anchored at the feet. Each axis
+// is resolved separately against the voxel grid so the player slides cleanly along walls. The
+// camera rides at eye height near the top of the box and is aimed by yaw/pitch from mouse deltas.
 (function () {
   'use strict';
 
@@ -11,6 +11,7 @@
   var HALF_WIDTH = 0.3;
   var HEIGHT = 1.8;
   var EYE_HEIGHT = 1.62;
+
   var GRAVITY = 30;
   var JUMP_SPEED = 9.6;
   var WALK_SPEED = 5.4;
@@ -57,7 +58,7 @@
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   };
 
-  // Every solid voxel the box overlaps, resolved along one axis.
+  // Sweep the box against every solid voxel it touches, resolving only the given axis.
   Player.prototype.collide = function (axis) {
     var p = this.position;
     var minX = Math.floor(p.x - HALF_WIDTH);
@@ -78,20 +79,22 @@
             this.velocity.x = 0;
             return;
           }
+
           if (axis === 'z') {
             if (this.velocity.z > 0) p.z = z - HALF_WIDTH - EPS;
             else if (this.velocity.z < 0) p.z = z + 1 + HALF_WIDTH + EPS;
             this.velocity.z = 0;
             return;
           }
+
+          // Vertical: stop under a ceiling, or land on top of a block.
           if (this.velocity.y > 0) {
             p.y = y - HEIGHT - EPS;
-            this.velocity.y = 0;
           } else {
             p.y = y + 1;
-            this.velocity.y = 0;
             this.onGround = true;
           }
+          this.velocity.y = 0;
           return;
         }
       }
@@ -104,7 +107,7 @@
       this.onGround = false;
     }
 
-    // Move in the direction the camera faces, flattened onto the ground plane.
+    // Movement follows the camera's facing, flattened onto the ground plane.
     var sin = Math.sin(this.yaw);
     var cos = Math.cos(this.yaw);
     var wishX = -sin * input.forward + cos * input.right;
@@ -116,6 +119,7 @@
     }
 
     var speed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
+    // Firmer grip on the ground than in the air.
     var blend = 1 - Math.exp(-(this.onGround ? 16 : 5) * dt);
     this.velocity.x += (wishX * speed - this.velocity.x) * blend;
     this.velocity.z += (wishZ * speed - this.velocity.z) * blend;
@@ -135,13 +139,16 @@
     this.syncCamera();
   };
 
-  // True when a fresh voxel at (x, y, z) would overlap the player's box.
+  // Would a fresh voxel at (x, y, z) intersect the player's box?
   Player.prototype.overlapsBlock = function (x, y, z) {
     var p = this.position;
     return (
-      p.x + HALF_WIDTH > x && p.x - HALF_WIDTH < x + 1 &&
-      p.y + HEIGHT > y && p.y < y + 1 &&
-      p.z + HALF_WIDTH > z && p.z - HALF_WIDTH < z + 1
+      p.x + HALF_WIDTH > x &&
+      p.x - HALF_WIDTH < x + 1 &&
+      p.y + HEIGHT > y &&
+      p.y < y + 1 &&
+      p.z + HALF_WIDTH > z &&
+      p.z - HALF_WIDTH < z + 1
     );
   };
 

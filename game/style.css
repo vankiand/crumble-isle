@@ -1,3 +1,5 @@
+/* Crumble Isle - sky-blue UI over a full-screen Three.js canvas. */
+
 * {
   box-sizing: border-box;
 }
@@ -30,7 +32,7 @@ body {
   display: none !important;
 }
 
-/* ---- title screen ---- */
+/* ---------- title, win and lose cards ---------- */
 
 #title-screen {
   position: fixed;
@@ -52,8 +54,8 @@ body {
 #title-screen h1 {
   margin: 0;
   font-size: clamp(2.6rem, 8vw, 6rem);
-  letter-spacing: 0.14em;
   line-height: 1.05;
+  letter-spacing: 0.14em;
   color: #ffffff;
   text-shadow:
     0 4px 0 #4b9dd0,
@@ -69,6 +71,15 @@ body {
   opacity: 0.88;
 }
 
+.keys {
+  margin: 1.4rem auto 0;
+  max-width: 34rem;
+  font-size: clamp(0.72rem, 1.4vw, 0.86rem);
+  letter-spacing: 0.08em;
+  color: #1d4a66;
+  opacity: 0.62;
+}
+
 .play {
   margin: 2.2rem 0 0;
   font-size: clamp(1rem, 2vw, 1.3rem);
@@ -81,11 +92,16 @@ body {
 }
 
 @keyframes pulse {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.04); }
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
 }
-
-/* ---- win and lose overlays ---- */
 
 #win-screen,
 #lose-screen {
@@ -136,7 +152,7 @@ body {
   text-shadow: 0 2px 0 #d98a1c;
 }
 
-/* ---- HUD: shard counter and rim warning ---- */
+/* ---------- HUD ---------- */
 
 #hud {
   position: fixed;
@@ -163,6 +179,18 @@ body {
   text-shadow: 0 1px 3px rgba(16, 46, 66, 0.75);
 }
 
+#timer {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(16, 46, 66, 0.26);
+  color: #eaf8ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(16, 46, 66, 0.7);
+}
+
 #warning {
   padding: 7px 14px;
   border-radius: 8px;
@@ -177,11 +205,16 @@ body {
 }
 
 @keyframes warning-flash {
-  0%, 100% { opacity: 0.65; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
-/* ---- crosshair ---- */
+/* ---------- crosshair ---------- */
 
 #crosshair {
   position: fixed;
@@ -216,7 +249,7 @@ body {
   height: 2px;
 }
 
-/* ---- hotbar ---- */
+/* ---------- hotbar ---------- */
 
 #hotbar {
   position: fixed;
@@ -257,6 +290,7 @@ body {
   border-radius: 5px;
   border: 1px solid rgba(16, 46, 66, 0.35);
   image-rendering: pixelated;
+  background-size: cover;
 }
 
 .slot .name {

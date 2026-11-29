@@ -4,28 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crumble Isle</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Three.js draws into this fixed, full-screen host. -->
   <div id="game"></div>
 
+  <!-- In-run HUD: shard count, run clock, crumble warning. -->
   <div id="hud" class="hidden">
     <div id="shards" aria-live="polite">Shards 0/5</div>
+    <div id="timer">0:00</div>
     <div id="warning" class="hidden">The rim is crumbling…</div>
   </div>
 
+  <!-- Aim reticle and the five-slot block picker. -->
   <div id="crosshair" class="hidden" aria-hidden="true"></div>
   <div id="hotbar" class="hidden" aria-label="Block hotbar"></div>
 
+  <!-- Title card, shown until the pointer is locked. -->
   <div id="title-screen">
     <div class="title-card">
       <h1>CRUMBLE ISLE</h1>
       <p class="subtitle">A floating voxel island: mine it, build on it, and try not to fall off.</p>
       <p class="subtitle">Bridge out to the five Sun Shards before the rim crumbles away.</p>
+      <p class="keys">WASD move · Space jump · left click mine · right click build · 1-5 blocks</p>
       <p class="play" id="play-hint">Click to play</p>
     </div>
   </div>
 
+  <!-- Win card: every Sun Shard collected. -->
   <div id="win-screen" class="hidden">
     <div class="title-card">
       <h1>YOU WIN</h1>
@@ -35,6 +43,7 @@
     </div>
   </div>
 
+  <!-- Lose card: the player dropped into the sky. -->
   <div id="lose-screen" class="hidden">
     <div class="title-card">
       <h1>YOU FELL</h1>
@@ -43,6 +52,7 @@
     </div>
   </div>
 
+  <!-- The vendored Three.js build must load before any game script. -->
   <script src="vendor/three.min.js"></script>
   <script src="js/textures.js"></script>
   <script src="js/world.js"></script>

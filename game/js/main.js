@@ -1,4 +1,7 @@
-// Crumble Isle entry point: scene, sky, clouds, pointer-lock look, hotbar and editing.
+// Crumble Isle - entry point.
+//
+// Owns the scene, sky, drifting clouds, pointer-lock look, the Sun Shards, the crumbling rim,
+// the hotbar, block editing, win/lose flow and the three staged screenshot scenes.
 (function () {
   'use strict';
 
@@ -6,9 +9,9 @@
   var B = C.BLOCK;
   var T = C.TEX;
 
-  // ?seed=N reproduces a run (the default is the fixed Stage 1 seed, so the island is always
-  // the same). ?shot=start|play|end stages a screenshot scene and sets window.__shotReady
-  // once it has rendered; the real renders are taken in the polish stage.
+  // ?seed=N reproduces a run; the default is a fixed seed so the island is always the same.
+  // ?shot=start|play|end stages a screenshot scene and sets window.__shotReady after a render
+  // or two, so a headless browser knows when to take the picture.
   var params = new URLSearchParams(window.location.search);
   var SHOT = params.get('shot');
   var seedParam = parseInt(params.get('seed'), 10);
@@ -28,20 +31,22 @@
   var crosshairEl = document.getElementById('crosshair');
   var hudEl = document.getElementById('hud');
   var shardsEl = document.getElementById('shards');
+  var timerEl = document.getElementById('timer');
   var warningEl = document.getElementById('warning');
   var winEl = document.getElementById('win-screen');
   var winTimeEl = document.getElementById('win-time');
   var loseEl = document.getElementById('lose-screen');
 
-  // ---- run state ----------------------------------------------------------------
-  // 'title' before a run starts, 'playing' while it runs, 'won' / 'lost' when it ends.
+  // ---- run state ------------------------------------------------------------------
+  // 'title' before a run, 'playing' during one, 'won' / 'lost' when it ends.
   var state = 'title';
   var runStart = 0;
   var shotReady = false;
   var shotFrames = 0;
   var elapsed = 0;
+  var locked = false;
 
-  // ---- renderer, camera, sky ----------------------------------------------------
+  // ---- renderer, camera, light ------------------------------------------------------
 
   var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -56,14 +61,13 @@
   var camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 500);
   camera.rotation.order = 'YXZ';
 
-  var hemi = new THREE.HemisphereLight(0xdff4ff, 0x7a9a62, 0.78);
-  scene.add(hemi);
+  scene.add(new THREE.HemisphereLight(0xdff4ff, 0x7a9a62, 0.78));
   var sun = new THREE.DirectionalLight(0xfff3d6, 0.95);
   sun.position.set(60, 90, 30);
   scene.add(sun);
   scene.add(new THREE.AmbientLight(0xffffff, 0.18));
 
-  // ---- world and player ---------------------------------------------------------
+  // ---- world and player ---------------------------------------------------------------
 
   var world = new C.World(SEED);
   scene.add(world.mesh);
@@ -71,7 +75,7 @@
   var player = new C.Player(world, camera);
   player.respawn();
 
-  // ---- clouds --------------------------------------------------------------------
+  // ---- clouds ---------------------------------------------------------------------------
 
   var cloudMaterial = new THREE.MeshLambertMaterial({
     color: 0xffffff,
@@ -91,16 +95,16 @@
   cloudSpecs.forEach(function (spec, index) {
     var group = new THREE.Group();
     spec.s.forEach(function (box, i) {
-      var mesh = new THREE.Mesh(new THREE.BoxGeometry(box[0], box[1], box[2]), cloudMaterial);
-      mesh.position.set(i * 4 - 4, i * 0.6, i * 2 - 2);
-      group.add(mesh);
+      var puff = new THREE.Mesh(new THREE.BoxGeometry(box[0], box[1], box[2]), cloudMaterial);
+      puff.position.set(i * 4 - 4, i * 0.6, i * 2 - 2);
+      group.add(puff);
     });
     group.position.set(spec.p[0], spec.p[1], spec.p[2]);
     scene.add(group);
     clouds.push({ group: group, speed: 0.35 + index * 0.08 });
   });
 
-  // ---- sound: all synthesised with WebAudio, no audio files -----------------------
+  // ---- sound: synthesised with WebAudio, no audio files ------------------------------------
 
   var audio = null;
   var crackBuffer = null;
@@ -117,6 +121,17 @@
     }
     if (audio.state === 'suspended' && audio.resume) audio.resume();
     return audio;
+  }
+
+  function makeLocalRng(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s + 0x6d2b79f5) >>> 0;
+      var t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
   }
 
   // A short bright arpeggio when a Sun Shard is picked up.
@@ -141,7 +156,7 @@
     }
   }
 
-  // A short filtered noise burst: the cracking warning before a rim block gives way.
+  // A short filtered noise burst: the warning crack before a rim block gives way.
   function playCrack() {
     var ctx = ensureAudio();
     if (!ctx) return;
@@ -172,22 +187,11 @@
     src.start(now);
   }
 
-  function makeLocalRng(seed) {
-    var s = seed >>> 0;
-    return function () {
-      s = (s + 0x6d2b79f5) >>> 0;
-      var t = s;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
+  // ---- Sun Shards --------------------------------------------------------------------------
 
-  // ---- Sun Shards ----------------------------------------------------------------
-
-  var glowTexture = makeGlowTexture();
   var shards = [];
   var shardsCollected = 0;
+  var glowTexture = makeGlowTexture();
 
   function makeGlowTexture() {
     var size = 128;
@@ -236,7 +240,14 @@
       group.position.set(islet.x, islet.y + 0.95, islet.z);
       scene.add(group);
 
-      shards.push({ group: group, core: core, halo: halo, baseY: islet.y + 0.95, phase: i * 1.7, alive: true });
+      shards.push({
+        group: group,
+        core: core,
+        halo: halo,
+        baseY: islet.y + 0.95,
+        phase: i * 1.7,
+        alive: true,
+      });
     }
     shardsCollected = 0;
     updateShardHud();
@@ -285,7 +296,7 @@
     }
   }
 
-  // ---- the crumbling rim -----------------------------------------------------------
+  // ---- the crumbling rim --------------------------------------------------------------------
 
   var crumble = null;
   var crumbleTimer = 0;
@@ -296,14 +307,14 @@
     var candidates = [];
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i];
-      // Never the block under the player or one within 2 blocks of them.
+      // Never the block under the player, nor one within 2 blocks of them.
       var px = b.x + 0.5 - player.position.x;
       var pz = b.z + 0.5 - player.position.z;
-      if (px * px + pz * pz <= 2 * 2) continue;
+      if (px * px + pz * pz <= 4) continue;
       // Never within 3 blocks of spawn.
       var sx = b.x + 0.5 - spawn.x;
       var sz = b.z + 0.5 - spawn.z;
-      if (sx * sx + sz * sz <= 3 * 3) continue;
+      if (sx * sx + sz * sz <= 9) continue;
       candidates.push(b);
     }
     if (candidates.length === 0) return;
@@ -312,7 +323,13 @@
     var chosen = candidates[index];
     var mesh = new THREE.Mesh(
       new THREE.BoxGeometry(1.06, 1.06, 1.06),
-      new THREE.MeshLambertMaterial({ color: 0xffd27a, emissive: 0xff7a2e, emissiveIntensity: 0.8, transparent: true, opacity: 0.96 })
+      new THREE.MeshLambertMaterial({
+        color: 0xffd27a,
+        emissive: 0xff7a2e,
+        emissiveIntensity: 0.8,
+        transparent: true,
+        opacity: 0.96,
+      })
     );
     mesh.position.set(chosen.x + 0.5, chosen.y + 0.5, chosen.z + 0.5);
     scene.add(mesh);
@@ -345,7 +362,9 @@
 
     var c = crumble;
     c.t += dt;
+
     if (c.phase === 'shake') {
+      // A three second warning: the block shakes in place and flashes hot orange.
       var jitter = 0.055;
       c.mesh.position.set(
         c.x + 0.5 + Math.sin(c.t * 58) * jitter,
@@ -365,6 +384,7 @@
       return;
     }
 
+    // Falling away into the sky.
     c.vy -= 22 * dt;
     c.mesh.position.y += c.vy * dt;
     c.mesh.rotation.x += dt * 2.6;
@@ -378,7 +398,7 @@
     }
   }
 
-  // ---- win, lose and a fresh run ---------------------------------------------------
+  // ---- win, lose, fresh run -----------------------------------------------------------------
 
   function elapsedSeconds() {
     return runStart ? (performance.now() - runStart) / 1000 : 0;
@@ -409,7 +429,7 @@
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
-  // A staged screenshot that shows the game itself rather than the title card.
+  // A staged screenshot that shows the game itself instead of the title card.
   var stagedScene = SHOT === 'play' || SHOT === 'end';
 
   function syncOverlays() {
@@ -423,11 +443,8 @@
     if (state !== 'playing') warningEl.classList.add('hidden');
   }
 
-  // Start the whole run over: fresh island, shards back, clock at zero.
-  function resetRun() {
-    stopCrumble();
-    var i;
-    for (i = 0; i < shards.length; i++) {
+  function disposeShards() {
+    for (var i = 0; i < shards.length; i++) {
       scene.remove(shards[i].group);
       if (shards[i].alive) {
         shards[i].core.geometry.dispose();
@@ -436,10 +453,16 @@
       }
     }
     shards = [];
+  }
+
+  // Start the whole run again: fresh island, shards back, clock at zero.
+  function resetRun() {
+    stopCrumble();
+    disposeShards();
 
     scene.remove(world.mesh);
     world.mesh.geometry.dispose();
-    for (i = 0; i < world.materials.length; i++) {
+    for (var i = 0; i < world.materials.length; i++) {
       if (world.materials[i].map) world.materials[i].map.dispose();
       world.materials[i].dispose();
     }
@@ -452,10 +475,11 @@
     crumbleTimer = 0;
     runStart = performance.now();
     state = 'playing';
+    timerEl.textContent = '0:00';
     syncOverlays();
   }
 
-  // ---- screenshot staging: ?shot=start|play|end -------------------------------------
+  // ---- screenshot staging: ?shot=start|play|end ----------------------------------------------
 
   function stageShot() {
     if (SHOT === 'start') {
@@ -466,8 +490,8 @@
     if (SHOT === 'play') {
       state = 'playing';
       runStart = performance.now();
-      // Stand on the south-east slope looking outward: the 18 and 88 degree shard islets
-      // both fall inside this camera's frame, so two shards are visible.
+      // Stand on the south-east slope looking outward: the 18 and 88 degree shard islets both
+      // fall inside this camera's frame, so two shards show.
       var bearing = (51 * Math.PI) / 180;
       var px = Math.floor(world.center.x + Math.cos(bearing) * 10) + 0.5;
       var pz = Math.floor(world.center.z + Math.sin(bearing) * 10) + 0.5;
@@ -489,7 +513,7 @@
     }
   }
 
-  // ---- hotbar --------------------------------------------------------------------
+  // ---- hotbar ---------------------------------------------------------------------------------
 
   var HOTBAR = [
     { id: B.GRASS, name: 'Grass', tex: T.GRASS_TOP, color: '#6fd67f' },
@@ -549,9 +573,7 @@
   }
   selectSlot(0);
 
-  // ---- pointer lock ----------------------------------------------------------------
-
-  var locked = false;
+  // ---- pointer lock ---------------------------------------------------------------------------
 
   function requestLock() {
     var pending = renderer.domElement.requestPointerLock();
@@ -585,7 +607,7 @@
     player.look(event.movementX || 0, event.movementY || 0);
   });
 
-  // ---- keyboard and mouse input ------------------------------------------------------
+  // ---- keyboard and mouse ----------------------------------------------------------------------
 
   var keys = Object.create(null);
 
@@ -617,10 +639,14 @@
     keys = Object.create(null);
   });
 
-  window.addEventListener('wheel', function (event) {
-    if (!locked) return;
-    selectSlot(selected + (event.deltaY > 0 ? 1 : -1));
-  }, { passive: true });
+  window.addEventListener(
+    'wheel',
+    function (event) {
+      if (!locked) return;
+      selectSlot(selected + (event.deltaY > 0 ? 1 : -1));
+    },
+    { passive: true }
+  );
 
   document.addEventListener('contextmenu', function (event) {
     event.preventDefault();
@@ -635,8 +661,10 @@
     };
   }
 
-  // ---- voxel raycast and highlight ----------------------------------------------------
+  // ---- voxel raycast and highlight -------------------------------------------------------------
 
+  // Amanatides and Woo: walk the grid cell by cell along the view ray and report the first solid
+  // block, along with the normal of the face that was entered.
   function raycastVoxel(origin, direction, maxDistance) {
     var x = Math.floor(origin.x);
     var y = Math.floor(origin.y);
@@ -729,7 +757,7 @@
     else if (event.button === 2) placeBlock();
   });
 
-  // ---- resize and loop -----------------------------------------------------------------
+  // ---- resize and the main loop -----------------------------------------------------------------
 
   window.addEventListener('resize', function () {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -761,6 +789,7 @@
     tryCollectShards();
     updateCrumble(dt);
     updateTarget();
+    if (state === 'playing') timerEl.textContent = formatTime(elapsedSeconds());
     renderer.render(scene, camera);
 
     if (SHOT && !shotReady) {
