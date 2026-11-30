@@ -1,16 +1,15 @@
-// Crumble Isle - procedural block textures.
+// Crumble Isle - block textures, painted at load time.
 //
-// There are no image files and no network requests here. Each of the nine block faces is painted
-// one pixel at a time onto a 16x16 canvas using a fixed seed, so the island's look never changes
-// between loads. createBlockMaterials() hands back the material array that world.js indexes with
-// Crumble.TEX.
+// Nothing is fetched: every face is a 16x16 canvas filled pixel by pixel from a fixed-seed PRNG, so
+// the island's look never drifts. createBlockMaterials() hands back the Lambert material array that
+// Crumble.TEX indexes.
 (function () {
   'use strict';
 
   var Crumble = (window.Crumble = window.Crumble || {});
-  var SIZE = 16;
+  var PIXELS = 16;
 
-  // Solid block ids. 0 means air.
+  // Block ids. Air is 0.
   Crumble.BLOCK = {
     AIR: 0,
     GRASS: 1,
@@ -22,7 +21,7 @@
     LEAVES: 7,
   };
 
-  // Material slots, in the exact order createBlockMaterials() returns them.
+  // Slots in the material array, in the order createBlockMaterials() returns them.
   Crumble.TEX = {
     GRASS_TOP: 0,
     GRASS_SIDE: 1,
@@ -35,10 +34,10 @@
     LEAVES: 8,
   };
 
-  // mulberry32, a tiny deterministic PRNG: a texture can never drift between loads.
-  function makeRng(seed) {
+  // mulberry32, so one seed always paints one texture.
+  function seedRandom(seed) {
     var state = seed >>> 0;
-    return function next() {
+    return function random() {
       state = (state + 0x6d2b79f5) >>> 0;
       var t = state;
       t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -47,150 +46,153 @@
     };
   }
 
-  function choose(rng, list) {
-    return list[Math.floor(rng() * list.length) % list.length];
+  function choose(random, colours) {
+    return colours[Math.floor(random() * colours.length) % colours.length];
   }
 
-  function dot(ctx, x, y, color) {
-    ctx.fillStyle = color;
+  function pixel(ctx, x, y, colour) {
+    ctx.fillStyle = colour;
     ctx.fillRect(x, y, 1, 1);
   }
 
-  // The common grain: a base colour with darker and lighter pixels scattered through it.
-  function grain(ctx, rng, base, shades, baseChance) {
-    for (var y = 0; y < SIZE; y++) {
-      for (var x = 0; x < SIZE; x++) {
-        dot(ctx, x, y, rng() < baseChance ? base : choose(rng, shades));
+  function spot(ctx, x, y, width, height, colour) {
+    ctx.fillStyle = colour;
+    ctx.fillRect(x, y, width, height);
+  }
+
+  // Cover the face with a base colour plus scattered light and dark speckles.
+  function speckle(ctx, random, base, shades, baseChance) {
+    for (var y = 0; y < PIXELS; y++) {
+      for (var x = 0; x < PIXELS; x++) {
+        pixel(ctx, x, y, random() < baseChance ? base : choose(random, shades));
       }
     }
   }
 
-  function sprinkle(ctx, rng, color, count) {
+  function dots(ctx, random, colour, count) {
     for (var i = 0; i < count; i++) {
-      dot(ctx, Math.floor(rng() * SIZE), Math.floor(rng() * SIZE), color);
+      pixel(ctx, Math.floor(random() * PIXELS), Math.floor(random() * PIXELS), colour);
     }
   }
 
-  function grassTop(ctx, rng) {
-    grain(ctx, rng, '#6fd67f', ['#58c76b', '#86e794', '#52bd63', '#95efa1'], 0.7);
+  function paintGrassTop(ctx, random) {
+    speckle(ctx, random, '#6fd67f', ['#58c76b', '#86e794', '#52bd63', '#95efa1'], 0.7);
     for (var i = 0; i < 16; i++) {
-      dot(ctx, Math.floor(rng() * SIZE), Math.floor(rng() * SIZE), rng() < 0.5 ? '#a9f4b4' : '#4fb761');
+      pixel(ctx, Math.floor(random() * PIXELS), Math.floor(random() * PIXELS), random() < 0.5 ? '#a9f4b4' : '#4fb761');
     }
   }
 
-  // Dirt with a ragged fringe of grass clinging to its top edge.
-  function grassSide(ctx, rng) {
-    grain(ctx, rng, '#a9774c', ['#9a6a42', '#bd8c5c', '#8b5c39', '#b98657'], 0.62);
+  // Brown dirt with a ragged row of grass hanging over its top edge.
+  function paintGrassSide(ctx, random) {
+    speckle(ctx, random, '#a9774c', ['#9a6a42', '#bd8c5c', '#8b5c39', '#b98657'], 0.62);
     var greens = ['#58c76b', '#6fd67f', '#86e794', '#4fb761'];
-    for (var x = 0; x < SIZE; x++) {
-      var depth = 3 + Math.floor(rng() * 3);
-      for (var y = 0; y < depth; y++) dot(ctx, x, y, choose(rng, greens));
+    for (var x = 0; x < PIXELS; x++) {
+      var fringe = 3 + Math.floor(random() * 3);
+      for (var y = 0; y < fringe; y++) pixel(ctx, x, y, choose(random, greens));
     }
   }
 
-  function dirt(ctx, rng) {
-    grain(ctx, rng, '#a9774c', ['#96663f', '#c08f5f', '#8a5b37', '#b98657'], 0.66);
-    sprinkle(ctx, rng, '#7d5033', 9);
+  function paintDirt(ctx, random) {
+    speckle(ctx, random, '#a9774c', ['#96663f', '#c08f5f', '#8a5b37', '#b98657'], 0.66);
+    dots(ctx, random, '#7d5033', 9);
   }
 
-  function stone(ctx, rng) {
-    grain(ctx, rng, '#93a7ba', ['#8195a8', '#a8bccd', '#71859a', '#9fb3c4'], 0.62);
-    // One wandering dark crack down the face.
-    var cx = 4;
+  function paintStone(ctx, random) {
+    speckle(ctx, random, '#93a7ba', ['#8195a8', '#a8bccd', '#71859a', '#9fb3c4'], 0.62);
+    // A single crack wandering down the face.
+    var crackX = 4;
     for (var y = 2; y < 14; y++) {
-      dot(ctx, cx, y, '#68798c');
-      if (rng() < 0.45) cx += 1;
+      pixel(ctx, crackX, y, '#68798c');
+      if (random() < 0.45) crackX += 1;
     }
   }
 
-  function sand(ctx, rng) {
-    grain(ctx, rng, '#f6e3a3', ['#e9d189', '#fff1c2', '#dfc478', '#f0d998'], 0.7);
-    sprinkle(ctx, rng, '#cbb069', 12);
+  function paintSand(ctx, random) {
+    speckle(ctx, random, '#f6e3a3', ['#e9d189', '#fff1c2', '#dfc478', '#f0d998'], 0.7);
+    dots(ctx, random, '#cbb069', 12);
   }
 
-  function logBark(ctx, rng) {
-    grain(ctx, rng, '#7f5538', ['#6c472d', '#946849', '#5c3b25'], 0.55);
+  function paintLogBark(ctx, random) {
+    speckle(ctx, random, '#7f5538', ['#6c472d', '#946849', '#5c3b25'], 0.55);
     var bark = ['#5f3f28', '#8d6244', '#4f3320'];
-    for (var x = 0; x < SIZE; x++) {
-      if (rng() >= 0.4) continue;
-      var color = choose(rng, bark);
-      for (var y = 0; y < SIZE; y++) {
-        if (rng() < 0.78) dot(ctx, x, y, color);
+    for (var x = 0; x < PIXELS; x++) {
+      if (random() >= 0.4) continue;
+      var colour = choose(random, bark);
+      for (var y = 0; y < PIXELS; y++) {
+        if (random() < 0.78) pixel(ctx, x, y, colour);
       }
     }
   }
 
-  // Concentric square rings around the trunk, like the cut end of a felled log.
-  function logRings(ctx, rng) {
-    for (var y = 0; y < SIZE; y++) {
-      for (var x = 0; x < SIZE; x++) {
+  // The cut end of a log: square rings stepping out from the middle.
+  function paintLogRings(ctx, random) {
+    for (var y = 0; y < PIXELS; y++) {
+      for (var x = 0; x < PIXELS; x++) {
         var ring = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
         if (Math.floor(ring) % 2 === 0) {
-          dot(ctx, x, y, '#a87b4a');
+          pixel(ctx, x, y, '#a87b4a');
         } else {
-          dot(ctx, x, y, rng() < 0.16 ? '#b98a55' : '#c99a63');
+          pixel(ctx, x, y, random() < 0.16 ? '#b98a55' : '#c99a63');
         }
       }
     }
-    ctx.fillStyle = '#8e6338';
-    ctx.fillRect(7, 7, 2, 2);
+    spot(ctx, 7, 7, 2, 2, '#8e6338');
   }
 
-  function planks(ctx, rng) {
-    grain(ctx, rng, '#d8a970', ['#c99a63', '#e6b982', '#b9894f'], 0.64);
-    // A seam every four pixels, with the vertical joints staggered board to board.
-    for (var y = 3; y < SIZE; y += 4) {
-      for (var x = 0; x < SIZE; x++) dot(ctx, x, y, '#a87c47');
+  function paintPlanks(ctx, random) {
+    speckle(ctx, random, '#d8a970', ['#c99a63', '#e6b982', '#b9894f'], 0.64);
+    // Board seams every four rows, with staggered end joints.
+    for (var y = 3; y < PIXELS; y += 4) {
+      for (var x = 0; x < PIXELS; x++) pixel(ctx, x, y, '#a87c47');
     }
     var joints = [3, 11, 6, 13];
     for (var board = 0; board < 4; board++) {
       var top = board * 4;
-      for (var yy = top; yy < Math.min(SIZE, top + 3); yy++) dot(ctx, joints[board], yy, '#a87c47');
+      for (var row = top; row < Math.min(PIXELS, top + 3); row++) pixel(ctx, joints[board], row, '#a87c47');
     }
     for (var i = 0; i < 10; i++) {
-      ctx.fillStyle = rng() < 0.5 ? '#b9894f' : '#e6b982';
-      ctx.fillRect(Math.floor(rng() * SIZE), Math.floor(rng() * SIZE), 2, 1);
+      spot(ctx, Math.floor(random() * PIXELS), Math.floor(random() * PIXELS), 2, 1, random() < 0.5 ? '#b9894f' : '#e6b982');
     }
   }
 
-  function leaves(ctx, rng) {
-    grain(ctx, rng, '#4cbb6b', ['#3faa5d', '#68d385', '#2f9350', '#57c878'], 0.55);
+  function paintLeaves(ctx, random) {
+    speckle(ctx, random, '#4cbb6b', ['#3faa5d', '#68d385', '#2f9350', '#57c878'], 0.55);
     for (var i = 0; i < 26; i++) {
-      dot(ctx, Math.floor(rng() * SIZE), Math.floor(rng() * SIZE), rng() < 0.45 ? '#2b7d45' : '#7ce09a');
+      pixel(ctx, Math.floor(random() * PIXELS), Math.floor(random() * PIXELS), random() < 0.45 ? '#2b7d45' : '#7ce09a');
     }
   }
 
-  function paint(seed, draw) {
+  function makeTexture(seed, painter) {
     var canvas = document.createElement('canvas');
-    canvas.width = SIZE;
-    canvas.height = SIZE;
+    canvas.width = PIXELS;
+    canvas.height = PIXELS;
     var ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    draw(ctx, makeRng(seed));
+    painter(ctx, seedRandom(seed));
 
-    var map = new THREE.CanvasTexture(canvas);
-    map.magFilter = THREE.NearestFilter;
-    map.minFilter = THREE.NearestMipmapLinearFilter;
-    map.generateMipmaps = true;
-    map.colorSpace = THREE.SRGBColorSpace;
-    return map;
+    var texture = new THREE.CanvasTexture(canvas);
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
   }
 
-  // The material array, indexed by Crumble.TEX.
+  // One opaque, unlit-textured Lambert material per TEX slot.
   Crumble.createBlockMaterials = function createBlockMaterials() {
-    var maps = [
-      paint(1101, grassTop),
-      paint(2203, grassSide),
-      paint(3307, dirt),
-      paint(4409, stone),
-      paint(5501, sand),
-      paint(6607, logBark),
-      paint(7703, logRings),
-      paint(8809, planks),
-      paint(9901, leaves),
+    var painters = [
+      [1101, paintGrassTop],
+      [2203, paintGrassSide],
+      [3307, paintDirt],
+      [4409, paintStone],
+      [5501, paintSand],
+      [6607, paintLogBark],
+      [7703, paintLogRings],
+      [8809, paintPlanks],
+      [9901, paintLeaves],
     ];
-    return maps.map(function (map) {
-      return new THREE.MeshLambertMaterial({ map: map });
+    return painters.map(function (entry) {
+      return new THREE.MeshLambertMaterial({ map: makeTexture(entry[0], entry[1]) });
     });
   };
 })();

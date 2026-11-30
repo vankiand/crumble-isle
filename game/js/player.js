@@ -1,8 +1,8 @@
-// Crumble Isle - first-person movement and collision.
+// Crumble Isle - first-person body, gravity and voxel collision.
 //
-// The body is an AABB measuring 0.6 wide, 1.8 tall and 0.6 deep, anchored at the feet. Each axis
-// is resolved separately against the voxel grid so the player slides cleanly along walls. The
-// camera rides at eye height near the top of the box and is aimed by yaw/pitch from mouse deltas.
+// The player is a 0.6 x 1.8 x 0.6 box anchored at the feet. Each axis is resolved on its own against
+// the voxel grid, so sliding along a wall works. The camera rides at eye height and follows yaw and
+// pitch from mouse movement.
 (function () {
   'use strict';
 
@@ -10,14 +10,14 @@
 
   var HALF_WIDTH = 0.3;
   var HEIGHT = 1.8;
-  var EYE_HEIGHT = 1.62;
+  var EYE = 1.62;
 
   var GRAVITY = 30;
-  var JUMP_SPEED = 9.6;
-  var WALK_SPEED = 5.4;
-  var SPRINT_SPEED = 8.6;
-  var MAX_FALL = 48;
-  var EPS = 1e-4;
+  var JUMP = 9.6;
+  var WALK = 5.4;
+  var SPRINT = 8.6;
+  var TERMINAL_FALL = 48;
+  var SKIN = 1e-4;
 
   function Player(world, camera) {
     this.world = world;
@@ -31,11 +31,11 @@
     this.respawn();
   }
 
-  Player.prototype.setSpawn = function (point) {
+  Player.prototype.setSpawn = function setSpawn(point) {
     this.spawn.copy(point);
   };
 
-  Player.prototype.respawn = function () {
+  Player.prototype.respawn = function respawn() {
     this.position.copy(this.world.spawnPoint);
     this.velocity.set(0, 0, 0);
     this.yaw = Math.PI * 0.25;
@@ -44,7 +44,7 @@
     this.syncCamera();
   };
 
-  Player.prototype.look = function (dx, dy) {
+  Player.prototype.look = function look(dx, dy) {
     var sensitivity = 0.0022;
     this.yaw -= dx * sensitivity;
     this.pitch -= dy * sensitivity;
@@ -53,20 +53,20 @@
     if (this.pitch < -limit) this.pitch = -limit;
   };
 
-  Player.prototype.syncCamera = function () {
-    this.camera.position.set(this.position.x, this.position.y + EYE_HEIGHT, this.position.z);
+  Player.prototype.syncCamera = function syncCamera() {
+    this.camera.position.set(this.position.x, this.position.y + EYE, this.position.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   };
 
-  // Sweep the box against every solid voxel it touches, resolving only the given axis.
-  Player.prototype.collide = function (axis) {
+  // Push the box out of every solid voxel it overlaps, on one axis only.
+  Player.prototype.collide = function collide(axis) {
     var p = this.position;
     var minX = Math.floor(p.x - HALF_WIDTH);
-    var maxX = Math.floor(p.x + HALF_WIDTH - EPS);
+    var maxX = Math.floor(p.x + HALF_WIDTH - SKIN);
     var minY = Math.floor(p.y);
-    var maxY = Math.floor(p.y + HEIGHT - EPS);
+    var maxY = Math.floor(p.y + HEIGHT - SKIN);
     var minZ = Math.floor(p.z - HALF_WIDTH);
-    var maxZ = Math.floor(p.z + HALF_WIDTH - EPS);
+    var maxZ = Math.floor(p.z + HALF_WIDTH - SKIN);
 
     for (var y = minY; y <= maxY; y++) {
       for (var z = minZ; z <= maxZ; z++) {
@@ -74,22 +74,22 @@
           if (!this.world.solid(x, y, z)) continue;
 
           if (axis === 'x') {
-            if (this.velocity.x > 0) p.x = x - HALF_WIDTH - EPS;
-            else if (this.velocity.x < 0) p.x = x + 1 + HALF_WIDTH + EPS;
+            if (this.velocity.x > 0) p.x = x - HALF_WIDTH - SKIN;
+            else if (this.velocity.x < 0) p.x = x + 1 + HALF_WIDTH + SKIN;
             this.velocity.x = 0;
             return;
           }
 
           if (axis === 'z') {
-            if (this.velocity.z > 0) p.z = z - HALF_WIDTH - EPS;
-            else if (this.velocity.z < 0) p.z = z + 1 + HALF_WIDTH + EPS;
+            if (this.velocity.z > 0) p.z = z - HALF_WIDTH - SKIN;
+            else if (this.velocity.z < 0) p.z = z + 1 + HALF_WIDTH + SKIN;
             this.velocity.z = 0;
             return;
           }
 
-          // Vertical: stop under a ceiling, or land on top of a block.
+          // Vertical: either stop against a ceiling or stand on the block's top.
           if (this.velocity.y > 0) {
-            p.y = y - HEIGHT - EPS;
+            p.y = y - HEIGHT - SKIN;
           } else {
             p.y = y + 1;
             this.onGround = true;
@@ -101,31 +101,31 @@
     }
   };
 
-  Player.prototype.update = function (dt, input) {
+  Player.prototype.update = function update(dt, input) {
     if (input.jump && this.onGround) {
-      this.velocity.y = JUMP_SPEED;
+      this.velocity.y = JUMP;
       this.onGround = false;
     }
 
-    // Movement follows the camera's facing, flattened onto the ground plane.
+    // Walking follows the camera heading, flattened to the ground plane.
     var sin = Math.sin(this.yaw);
     var cos = Math.cos(this.yaw);
     var wishX = -sin * input.forward + cos * input.right;
     var wishZ = -cos * input.forward - sin * input.right;
-    var length = Math.hypot(wishX, wishZ);
-    if (length > 1e-5) {
-      wishX /= length;
-      wishZ /= length;
+    var wishLength = Math.hypot(wishX, wishZ);
+    if (wishLength > 1e-5) {
+      wishX /= wishLength;
+      wishZ /= wishLength;
     }
 
-    var speed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
-    // Firmer grip on the ground than in the air.
+    var speed = input.sprint ? SPRINT : WALK;
+    // Ground movement grips harder than air movement.
     var blend = 1 - Math.exp(-(this.onGround ? 16 : 5) * dt);
     this.velocity.x += (wishX * speed - this.velocity.x) * blend;
     this.velocity.z += (wishZ * speed - this.velocity.z) * blend;
 
     this.velocity.y -= GRAVITY * dt;
-    if (this.velocity.y < -MAX_FALL) this.velocity.y = -MAX_FALL;
+    if (this.velocity.y < -TERMINAL_FALL) this.velocity.y = -TERMINAL_FALL;
 
     this.position.x += this.velocity.x * dt;
     this.collide('x');
@@ -139,8 +139,8 @@
     this.syncCamera();
   };
 
-  // Would a fresh voxel at (x, y, z) intersect the player's box?
-  Player.prototype.overlapsBlock = function (x, y, z) {
+  // Would a block placed at (x, y, z) land inside the player's box?
+  Player.prototype.overlapsBlock = function overlapsBlock(x, y, z) {
     var p = this.position;
     return (
       p.x + HALF_WIDTH > x &&
@@ -152,7 +152,7 @@
     );
   };
 
-  Player.EYE_HEIGHT = EYE_HEIGHT;
+  Player.EYE_HEIGHT = EYE;
   Player.HEIGHT = HEIGHT;
   Crumble.Player = Player;
 })();

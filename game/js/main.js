@@ -1,7 +1,8 @@
-// Crumble Isle - entry point.
+// Crumble Isle - the entry point.
 //
-// Owns the scene, sky, drifting clouds, pointer-lock look, the Sun Shards, the crumbling rim,
-// the hotbar, block editing, win/lose flow and the three staged screenshot scenes.
+// Sets up the renderer, sky and clouds, then runs the whole game: pointer-lock look, walking and
+// jumping, DDA block breaking and placing with a five-slot hotbar, the five glowing Sun Shards, the
+// crumbling rim, the HUD, the win/lose flow and the staged screenshot scenes.
 (function () {
   'use strict';
 
@@ -9,23 +10,22 @@
   var B = C.BLOCK;
   var T = C.TEX;
 
-  // ?seed=N reproduces a run; the default is a fixed seed so the island is always the same.
-  // ?shot=start|play|end stages a screenshot scene and sets window.__shotReady after a render
-  // or two, so a headless browser knows when to take the picture.
-  var params = new URLSearchParams(window.location.search);
-  var SHOT = params.get('shot');
-  var seedParam = parseInt(params.get('seed'), 10);
-  var SEED = isFinite(seedParam) ? seedParam >>> 0 : 20261129;
+  // ?seed=N reproduces a run; the default is fixed, so the island is the same every load.
+  // ?shot=start|play|end stages a screenshot and sets window.__shotReady once a frame has rendered.
+  var query = new URLSearchParams(window.location.search);
+  var SHOT = query.get('shot');
+  var seedValue = parseInt(query.get('seed'), 10);
+  var SEED = isFinite(seedValue) ? seedValue >>> 0 : 20261129;
 
-  var SKY_COLOR = 0x8ed7f7;
+  var SKY = 0x8ed7f7;
   var REACH = 6.5;
   var SHARD_TOTAL = 5;
-  var SHARD_REACH = 1.5; // walk this close to a Sun Shard to collect it
-  var CRUMBLE_EVERY = 25; // seconds between rim blocks giving way
-  var CRUMBLE_WARN = 3; // seconds of shaking and flashing before one falls
+  var SHARD_PICKUP = 1.5;
+  var CRUMBLE_EVERY = 25;
+  var CRUMBLE_WARNING = 3;
 
   var host = document.getElementById('game');
-  var overlay = document.getElementById('title-screen');
+  var titleScreen = document.getElementById('title-screen');
   var playHint = document.getElementById('play-hint');
   var hotbarEl = document.getElementById('hotbar');
   var crosshairEl = document.getElementById('crosshair');
@@ -37,16 +37,15 @@
   var winTimeEl = document.getElementById('win-time');
   var loseEl = document.getElementById('lose-screen');
 
-  // ---- run state ------------------------------------------------------------------
-  // 'title' before a run, 'playing' during one, 'won' / 'lost' when it ends.
+  // 'title' before a run, 'playing' during one, 'won' or 'lost' after it.
   var state = 'title';
   var runStart = 0;
-  var shotReady = false;
-  var shotFrames = 0;
   var elapsed = 0;
   var locked = false;
+  var shotReady = false;
+  var shotFrames = 0;
 
-  // ---- renderer, camera, light ------------------------------------------------------
+  // ---- renderer, scene, lighting ----------------------------------------------------
 
   var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -55,8 +54,8 @@
   host.appendChild(renderer.domElement);
 
   var scene = new THREE.Scene();
-  scene.background = new THREE.Color(SKY_COLOR);
-  scene.fog = new THREE.Fog(SKY_COLOR, 58, 145);
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 58, 145);
 
   var camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 500);
   camera.rotation.order = 'YXZ';
@@ -67,7 +66,7 @@
   scene.add(sun);
   scene.add(new THREE.AmbientLight(0xffffff, 0.18));
 
-  // ---- world and player ---------------------------------------------------------------
+  // ---- world and player -----------------------------------------------------------------
 
   var world = new C.World(SEED);
   scene.add(world.mesh);
@@ -75,7 +74,7 @@
   var player = new C.Player(world, camera);
   player.respawn();
 
-  // ---- clouds ---------------------------------------------------------------------------
+  // ---- clouds -----------------------------------------------------------------------------
 
   var cloudMaterial = new THREE.MeshLambertMaterial({
     color: 0xffffff,
@@ -84,22 +83,22 @@
     fog: false,
   });
   var clouds = [];
-  var cloudSpecs = [
-    { p: [-46, 44, -30], s: [[16, 2.2, 10], [9, 1.8, 8], [-7, 1.6, 5]] },
-    { p: [18, 49, -52], s: [[13, 2, 9], [8, 1.6, 7]] },
-    { p: [52, 42, 14], s: [[18, 2.4, 11], [10, 1.8, 8], [9, 1.5, 6]] },
-    { p: [-24, 47, 44], s: [[12, 2, 9], [7, 1.5, 6]] },
-    { p: [4, 52, 26], s: [[20, 2.6, 13], [11, 2, 9]] },
+  var cloudLayout = [
+    { at: [-46, 44, -30], puffs: [[16, 2.2, 10], [9, 1.8, 8], [-7, 1.6, 5]] },
+    { at: [18, 49, -52], puffs: [[13, 2, 9], [8, 1.6, 7]] },
+    { at: [52, 42, 14], puffs: [[18, 2.4, 11], [10, 1.8, 8], [9, 1.5, 6]] },
+    { at: [-24, 47, 44], puffs: [[12, 2, 9], [7, 1.5, 6]] },
+    { at: [4, 52, 26], puffs: [[20, 2.6, 13], [11, 2, 9]] },
   ];
 
-  cloudSpecs.forEach(function (spec, index) {
+  cloudLayout.forEach(function (layout, index) {
     var group = new THREE.Group();
-    spec.s.forEach(function (box, i) {
-      var puff = new THREE.Mesh(new THREE.BoxGeometry(box[0], box[1], box[2]), cloudMaterial);
+    layout.puffs.forEach(function (size, i) {
+      var puff = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), cloudMaterial);
       puff.position.set(i * 4 - 4, i * 0.6, i * 2 - 2);
       group.add(puff);
     });
-    group.position.set(spec.p[0], spec.p[1], spec.p[2]);
+    group.position.set(layout.at[0], layout.at[1], layout.at[2]);
     scene.add(group);
     clouds.push({ group: group, speed: 0.35 + index * 0.08 });
   });
@@ -111,10 +110,10 @@
 
   function ensureAudio() {
     if (!audio) {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return null;
+      var AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return null;
       try {
-        audio = new Ctx();
+        audio = new AudioCtor();
       } catch (err) {
         return null;
       }
@@ -123,7 +122,7 @@
     return audio;
   }
 
-  function makeLocalRng(seed) {
+  function rngFor(seed) {
     var s = seed >>> 0;
     return function () {
       s = (s + 0x6d2b79f5) >>> 0;
@@ -134,7 +133,7 @@
     };
   }
 
-  // A short bright arpeggio when a Sun Shard is picked up.
+  // A rising three-note arpeggio when a Sun Shard is collected.
   function playChime() {
     var ctx = ensureAudio();
     if (!ctx) return;
@@ -156,7 +155,7 @@
     }
   }
 
-  // A short filtered noise burst: the warning crack before a rim block gives way.
+  // A short band-passed noise burst: the warning crack of stone about to give way.
   function playCrack() {
     var ctx = ensureAudio();
     if (!ctx) return;
@@ -164,15 +163,15 @@
       var length = Math.floor(ctx.sampleRate * 0.45);
       crackBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
       var data = crackBuffer.getChannelData(0);
-      var rng = makeLocalRng(7331);
+      var random = rngFor(7331);
       for (var i = 0; i < length; i++) {
         var t = i / length;
-        data[i] = (rng() * 2 - 1) * Math.pow(1 - t, 2.2);
+        data[i] = (random() * 2 - 1) * Math.pow(1 - t, 2.2);
       }
     }
     var now = ctx.currentTime;
-    var src = ctx.createBufferSource();
-    src.buffer = crackBuffer;
+    var source = ctx.createBufferSource();
+    source.buffer = crackBuffer;
     var band = ctx.createBiquadFilter();
     band.type = 'bandpass';
     band.frequency.setValueAtTime(1100, now);
@@ -181,13 +180,13 @@
     var gain = ctx.createGain();
     gain.gain.setValueAtTime(0.4, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-    src.connect(band);
+    source.connect(band);
     band.connect(gain);
     gain.connect(ctx.destination);
-    src.start(now);
+    source.start(now);
   }
 
-  // ---- Sun Shards --------------------------------------------------------------------------
+  // ---- Sun Shards ----------------------------------------------------------------------------
 
   var shards = [];
   var shardsCollected = 0;
@@ -292,11 +291,11 @@
       var dx = at.x - px;
       var dy = at.y - py;
       var dz = at.z - pz;
-      if (dx * dx + dy * dy + dz * dz <= SHARD_REACH * SHARD_REACH) collectShard(shard);
+      if (dx * dx + dy * dy + dz * dz <= SHARD_PICKUP * SHARD_PICKUP) collectShard(shard);
     }
   }
 
-  // ---- the crumbling rim --------------------------------------------------------------------
+  // ---- the crumbling rim -----------------------------------------------------------------------
 
   var crumble = null;
   var crumbleTimer = 0;
@@ -307,7 +306,7 @@
     var candidates = [];
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i];
-      // Never the block under the player, nor one within 2 blocks of them.
+      // Never right where the player stands, nor within 2 blocks of them.
       var px = b.x + 0.5 - player.position.x;
       var pz = b.z + 0.5 - player.position.z;
       if (px * px + pz * pz <= 4) continue;
@@ -319,8 +318,8 @@
     }
     if (candidates.length === 0) return;
 
-    var index = Math.min(candidates.length - 1, Math.floor(world.crumbleRng() * candidates.length));
-    var chosen = candidates[index];
+    var pick = Math.min(candidates.length - 1, Math.floor(world.crumbleRng() * candidates.length));
+    var chosen = candidates[pick];
     var mesh = new THREE.Mesh(
       new THREE.BoxGeometry(1.06, 1.06, 1.06),
       new THREE.MeshLambertMaterial({
@@ -364,7 +363,7 @@
     c.t += dt;
 
     if (c.phase === 'shake') {
-      // A three second warning: the block shakes in place and flashes hot orange.
+      // Three seconds of warning: the block jitters and flashes hot orange in place.
       var jitter = 0.055;
       c.mesh.position.set(
         c.x + 0.5 + Math.sin(c.t * 58) * jitter,
@@ -374,7 +373,7 @@
       var flash = 0.5 + 0.5 * Math.sin(c.t * 14);
       c.mesh.material.emissiveIntensity = 0.35 + flash * 1.2;
       c.mesh.material.color.setRGB(1, 0.82 - flash * 0.28, 0.48 - flash * 0.3);
-      if (c.t >= CRUMBLE_WARN) {
+      if (c.t >= CRUMBLE_WARNING) {
         c.phase = 'fall';
         c.t = 0;
         world.setBlock(c.x, c.y, c.z, B.AIR);
@@ -384,7 +383,7 @@
       return;
     }
 
-    // Falling away into the sky.
+    // Gone over the edge, tumbling into the sky.
     c.vy -= 22 * dt;
     c.mesh.position.y += c.vy * dt;
     c.mesh.rotation.x += dt * 2.6;
@@ -398,16 +397,16 @@
     }
   }
 
-  // ---- win, lose, fresh run -----------------------------------------------------------------
+  // ---- win, lose, fresh run ----------------------------------------------------------------------
 
   function elapsedSeconds() {
     return runStart ? (performance.now() - runStart) / 1000 : 0;
   }
 
   function formatTime(seconds) {
-    var total = Math.max(0, Math.floor(seconds));
-    var minutes = Math.floor(total / 60);
-    var secs = total % 60;
+    var whole = Math.max(0, Math.floor(seconds));
+    var minutes = Math.floor(whole / 60);
+    var secs = whole % 60;
     return minutes + ':' + (secs < 10 ? '0' : '') + secs;
   }
 
@@ -429,11 +428,11 @@
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
-  // A staged screenshot that shows the game itself instead of the title card.
+  // A staged screenshot that shows the game itself rather than the title card.
   var stagedScene = SHOT === 'play' || SHOT === 'end';
 
   function syncOverlays() {
-    overlay.classList.toggle('hidden', stagedScene || locked || state === 'won' || state === 'lost');
+    titleScreen.classList.toggle('hidden', stagedScene || locked || state === 'won' || state === 'lost');
     winEl.classList.toggle('hidden', state !== 'won');
     loseEl.classList.toggle('hidden', state !== 'lost');
     var playing = state === 'playing' && (locked || SHOT === 'play');
@@ -455,7 +454,7 @@
     shards = [];
   }
 
-  // Start the whole run again: fresh island, shards back, clock at zero.
+  // Start over: new island, shards back in place, clock at zero.
   function resetRun() {
     stopCrumble();
     disposeShards();
@@ -479,7 +478,7 @@
     syncOverlays();
   }
 
-  // ---- screenshot staging: ?shot=start|play|end ----------------------------------------------
+  // ---- screenshot staging: ?shot=start|play|end ---------------------------------------------------
 
   function stageShot() {
     if (SHOT === 'start') {
@@ -490,16 +489,17 @@
     if (SHOT === 'play') {
       state = 'playing';
       runStart = performance.now();
-      // Stand on the south-east slope looking outward: the 18 and 88 degree shard islets both
-      // fall inside this camera's frame, so two shards show.
-      var bearing = (51 * Math.PI) / 180;
-      var px = Math.floor(world.center.x + Math.cos(bearing) * 10) + 0.5;
-      var pz = Math.floor(world.center.z + Math.sin(bearing) * 10) + 0.5;
+      // Stand out near the coast and look across the gap at the first shard islet: the glowing Sun
+      // Shard, the island's edge and the sky all sit inside the frame, well clear of the trees.
+      var bearing = (20 * Math.PI) / 180;
+      var px = Math.floor(world.center.x + Math.cos(bearing) * 17) + 0.5;
+      var pz = Math.floor(world.center.z + Math.sin(bearing) * 17) + 0.5;
       var ground = world.surfaceY(Math.floor(px), Math.floor(pz));
       player.position.set(px, ground >= 0 ? ground + 1 : 28, pz);
       player.velocity.set(0, 0, 0);
-      player.yaw = Math.atan2(-Math.cos(bearing), -Math.sin(bearing));
-      player.pitch = 0;
+      var islet = world.islets[0];
+      player.yaw = Math.atan2(-(islet.x - px), -(islet.z - pz));
+      player.pitch = -0.12;
       player.syncCamera();
       syncOverlays();
       return;
@@ -513,20 +513,20 @@
     }
   }
 
-  // ---- hotbar ---------------------------------------------------------------------------------
+  // ---- hotbar --------------------------------------------------------------------------------------
 
   var HOTBAR = [
-    { id: B.GRASS, name: 'Grass', tex: T.GRASS_TOP, color: '#6fd67f' },
-    { id: B.DIRT, name: 'Dirt', tex: T.DIRT, color: '#a9774c' },
-    { id: B.STONE, name: 'Stone', tex: T.STONE, color: '#93a7ba' },
-    { id: B.SAND, name: 'Sand', tex: T.SAND, color: '#f6e3a3' },
-    { id: B.PLANKS, name: 'Planks', tex: T.PLANKS, color: '#d8a970' },
+    { id: B.GRASS, name: 'Grass', tex: T.GRASS_TOP, colour: '#6fd67f' },
+    { id: B.DIRT, name: 'Dirt', tex: T.DIRT, colour: '#a9774c' },
+    { id: B.STONE, name: 'Stone', tex: T.STONE, colour: '#93a7ba' },
+    { id: B.SAND, name: 'Sand', tex: T.SAND, colour: '#f6e3a3' },
+    { id: B.PLANKS, name: 'Planks', tex: T.PLANKS, colour: '#d8a970' },
   ];
   var selected = 0;
   var slots = [];
 
-  function textureUrl(index) {
-    var material = world.materials[index];
+  function textureUrl(slotIndex) {
+    var material = world.materials[slotIndex];
     if (!material || !material.map || !material.map.image) return null;
     try {
       return material.map.image.toDataURL();
@@ -546,7 +546,7 @@
 
     var swatch = document.createElement('span');
     swatch.className = 'swatch';
-    swatch.style.background = item.color;
+    swatch.style.background = item.colour;
     var url = textureUrl(item.tex);
     if (url) {
       swatch.style.backgroundImage = 'url(' + url + ')';
@@ -573,14 +573,14 @@
   }
   selectSlot(0);
 
-  // ---- pointer lock ---------------------------------------------------------------------------
+  // ---- pointer lock ---------------------------------------------------------------------------------
 
   function requestLock() {
     var pending = renderer.domElement.requestPointerLock();
     if (pending && typeof pending.catch === 'function') pending.catch(function () {});
   }
 
-  overlay.addEventListener('click', function () {
+  titleScreen.addEventListener('click', function () {
     ensureAudio();
     requestLock();
   });
@@ -607,7 +607,7 @@
     player.look(event.movementX || 0, event.movementY || 0);
   });
 
-  // ---- keyboard and mouse ----------------------------------------------------------------------
+  // ---- keyboard and mouse -----------------------------------------------------------------------------
 
   var keys = Object.create(null);
 
@@ -661,10 +661,10 @@
     };
   }
 
-  // ---- voxel raycast and highlight -------------------------------------------------------------
+  // ---- voxel raycast and target highlight ---------------------------------------------------------------
 
-  // Amanatides and Woo: walk the grid cell by cell along the view ray and report the first solid
-  // block, along with the normal of the face that was entered.
+  // Amanatides-Woo grid traversal: step cell to cell and report the first solid block with the
+  // normal of the face the ray entered.
   function raycastVoxel(origin, direction, maxDistance) {
     var x = Math.floor(origin.x);
     var y = Math.floor(origin.y);
@@ -757,7 +757,7 @@
     else if (event.button === 2) placeBlock();
   });
 
-  // ---- resize and the main loop -----------------------------------------------------------------
+  // ---- resize and the main loop --------------------------------------------------------------------------
 
   window.addEventListener('resize', function () {
     camera.aspect = window.innerWidth / window.innerHeight;

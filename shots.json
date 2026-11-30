@@ -1,23 +1,23 @@
 {
-  "viewport": { "width": 1280, "height": 720 },
-  "shots": [
-    {
-      "file": "1-start.jpg",
-      "scene": "start",
-      "query": "?shot=start&seed=7",
-      "shows": "Title screen with the CRUMBLE ISLE title"
-    },
-    {
-      "file": "2-play.jpg",
-      "scene": "play",
-      "query": "?shot=play&seed=7",
-      "shows": "The island in play: a glowing Sun Shard and the Shards HUD"
-    },
-    {
-      "file": "3-end.jpg",
-      "scene": "end",
-      "query": "?shot=end&seed=7",
-      "shows": "The YOU WIN overlay with the run time"
-    }
-  ]
+    "viewport": { "width": 1280, "height": 720 },
+    "shots": [
+        {
+            "file": "1-start.jpg",
+            "scene": "start",
+            "query": "?shot=start&seed=7",
+            "shows": "Title screen with the CRUMBLE ISLE title"
+        },
+        {
+            "file": "2-play.jpg",
+            "scene": "play",
+            "query": "?shot=play&seed=7",
+            "shows": "The island in play: a glowing Sun Shard and the Shards HUD"
+        },
+        {
+            "file": "3-end.jpg",
+            "scene": "end",
+            "query": "?shot=end&seed=7",
+            "shows": "The YOU WIN overlay with the elapsed time"
+        }
+    ]
 }
